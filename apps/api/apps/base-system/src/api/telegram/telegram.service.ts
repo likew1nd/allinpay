@@ -12,6 +12,7 @@ import { TelegramAuthService } from './telegram-auth.service';
 import { channelCardTemplate, noticePresets, noticeTemplate } from './channel-notice';
 import { noticeTargets, parseNoticeTargets, saveNoticeTargets } from './channel-notice-targets';
 import { intervalKey, summaryPrefix } from './environment-notice';
+import { noticeStatusOptions, parseNoticeFilter, readNoticeFilter, saveNoticeFilter } from './notice-filter';
 import { getNotificationRoutes, saveNotificationRoute } from './notification-routing';
 import { activeTemplate, envKind, envPresets, envTemplate, libraryPrefix, templateKey, templateLibrary } from './environment-template';
 
@@ -43,11 +44,11 @@ export class TelegramService {
     return { saved: true };
   }
   async environmentNoticeConfig() {
-    const [interval, summary, summaryTemplate, library] = await this.prisma.$transaction(async tx => Promise.all([
+    const [interval, summary, summaryTemplate, library, filter] = await this.prisma.$transaction(async tx => Promise.all([
       tx.systemSetting.findUnique({ where: { key: intervalKey } }), noticeTargets(tx, summaryPrefix),
-      activeTemplate(tx, 'summary'), templateLibrary(tx, 'summary'),
+      activeTemplate(tx, 'summary'), templateLibrary(tx, 'summary'), readNoticeFilter(tx, 'environment'),
     ]));
-    return { intervalMinutes: Number(interval?.value ?? 15), summaryTargetIds: summary ?? [], summaryTemplate, presets: { summary: envPresets.summary }, savedTemplates: { summary: library } };
+    return { intervalMinutes: Number(interval?.value ?? 15), summaryTargetIds: summary ?? [], summaryTemplate, filter: { statuses: filter.statuses, environmentIds: filter.subjectIds }, statusOptions: noticeStatusOptions('environment'), presets: { summary: envPresets.summary }, savedTemplates: { summary: library } };
   }
   async editEnvironmentTemplate(input: unknown, remove = false) {
     const body = object(input, remove ? ['kind','name'] : ['kind','name','template']);
@@ -60,13 +61,15 @@ export class TelegramService {
     return templateLibrary(this.prisma, kind);
   }
   async saveEnvironmentNoticeConfig(input: unknown) {
-    const body = object(input, ['intervalMinutes', 'summaryTargetIds', 'summaryTemplate']);
+    const body = object(input, ['intervalMinutes', 'summaryTargetIds', 'summaryTemplate', 'filter']);
+    const filter = parseNoticeFilter('environment', body.filter);
     const value = String(integer(body.intervalMinutes, 1, 1440));
     const summary = body.summaryTargetIds === undefined ? undefined : readIds(body.summaryTargetIds);
     await this.prisma.$transaction(async tx => {
       await tx.systemSetting.upsert({ where: { key: intervalKey }, create: { key: intervalKey, value }, update: { value } });
       const bot = await tx.telegramBot.findUnique({ where: { id: 'default' }, select: { botId: true } });
       if (summary !== undefined) await saveNoticeTargets(tx, bot?.botId ?? null, summary, summaryPrefix);
+      if (filter) await saveNoticeFilter(tx, 'environment', filter);
       if (body.summaryTemplate !== undefined) {
         const key = templateKey('summary'), value = envTemplate('summary', body.summaryTemplate);
         await tx.systemSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
@@ -76,15 +79,18 @@ export class TelegramService {
   }
   async channelNoticeConfig() {
     const bot = await this.bot();
-    return { enabled: bot.channelStatusNoticeEnabled, intervalMinutes: bot.channelStatusNoticeIntervalMinutes, targetIds: await noticeTargets(this.prisma), template: bot.channelStatusNoticeTemplate, presets: noticePresets, savedTemplates: this.readChannelNoticeTemplates(bot.channelStatusNoticeSavedTemplates) };
+    const [targetIds, filter] = await Promise.all([noticeTargets(this.prisma), readNoticeFilter(this.prisma, 'channel')]);
+    return { enabled: bot.channelStatusNoticeEnabled, intervalMinutes: bot.channelStatusNoticeIntervalMinutes, targetIds, template: bot.channelStatusNoticeTemplate, filter: { statuses: filter.statuses, channelIds: filter.subjectIds }, statusOptions: noticeStatusOptions('channel'), presets: noticePresets, savedTemplates: this.readChannelNoticeTemplates(bot.channelStatusNoticeSavedTemplates) };
   }
   async saveChannelNoticeConfig(input: unknown) {
-    const body = object(input, ['enabled', 'intervalMinutes', 'template', 'targetIds']);
+    const body = object(input, ['enabled', 'intervalMinutes', 'template', 'targetIds', 'filter']);
+    const filter = parseNoticeFilter('channel', body.filter);
     const enabled = boolean(body.enabled), intervalMinutes = integer(body.intervalMinutes, 1, 1440);
     const template = noticeTemplate(body.template);
     await this.prisma.$transaction(async tx => {
       const bot = await tx.telegramBot.update({ where: { id: 'default' }, data: { channelStatusNoticeEnabled: enabled, channelStatusNoticeIntervalMinutes: intervalMinutes, channelStatusNoticeTemplate: template } });
       if (body.targetIds !== undefined) await saveNoticeTargets(tx, bot.botId, parseNoticeTargets(body.targetIds));
+      if (filter) await saveNoticeFilter(tx, 'channel', filter);
     });
     return this.channelNoticeConfig();
   }

@@ -6,7 +6,12 @@ export interface TelegramConfig {
   lastError: string | null; menuError: string | null; heartbeatAt: string | null; eventTypes: Record<string, string>;
 }
 export interface NoticeTemplate { name: string; template: string }
-export interface TelegramChannelNoticeConfig { enabled: boolean; intervalMinutes: number; targetIds: string[] | null; template: string; presets: NoticeTemplate[]; savedTemplates: NoticeTemplate[] }
+interface TelegramChannelNoticeFilter { statuses: string[]; channelIds: string[] | null }
+interface TelegramEnvironmentNoticeFilter { statuses: string[]; environmentIds: string[] | null }
+export interface TelegramNoticeStatusOption { value: string; label: string }
+export interface TelegramNoticeSubject { id: string; label: string; groupId: string | null; groupLabel: string }
+interface TelegramFilteredNotice<T> { filter: T; statusOptions: TelegramNoticeStatusOption[] }
+export interface TelegramChannelNoticeConfig extends TelegramFilteredNotice<TelegramChannelNoticeFilter> { enabled: boolean; intervalMinutes: number; targetIds: string[] | null; template: string; presets: NoticeTemplate[]; savedTemplates: NoticeTemplate[] }
 export interface TelegramTarget {
   id: string; version: number; name: string; chatId: string; threadKey: number; enabled: boolean;
   verified: boolean; scope: TelegramScope; lastError: string | null;
@@ -39,17 +44,19 @@ export interface TelegramOptions {
 export const emptyTelegramScope = (): TelegramScope => ({ all: false, siteIds: [], collectorIds: [], accountIds: [] });
 export const fetchTelegramConfig = () => request<TelegramConfig>({ url: '/telegram/config' });
 export const saveTelegramConfig = (data: { version: number; enabled: boolean; token?: string; replaceBot: boolean }) => request<TelegramConfig>({ url: '/telegram/config', method: 'patch', data });
+export const fetchTelegramNoticeChannels = () => request<TelegramNoticeSubject[]>({ url: '/telegram/notice-channels' });
+export const fetchTelegramNoticeEnvironments = () => request<TelegramNoticeSubject[]>({ url: '/telegram/notice-environments' });
 export const fetchTelegramChannelNotice = () => request<TelegramChannelNoticeConfig>({ url: '/telegram/channel-notice' });
 export type EnvironmentKind = 'summary';
-export interface EnvironmentNoticeConfig { intervalMinutes: number; summaryTargetIds: string[]; summaryTemplate: string; presets: Record<EnvironmentKind, NoticeTemplate[]>; savedTemplates: Record<EnvironmentKind, NoticeTemplate[]> }
+export interface EnvironmentNoticeConfig extends TelegramFilteredNotice<TelegramEnvironmentNoticeFilter> { intervalMinutes: number; summaryTargetIds: string[]; summaryTemplate: string; presets: Record<EnvironmentKind, NoticeTemplate[]>; savedTemplates: Record<EnvironmentKind, NoticeTemplate[]> }
 export const fetchEnvironmentNotice = () => request<EnvironmentNoticeConfig>({ url: '/telegram/environment-notice' });
-export const saveEnvironmentNotice = ({ intervalMinutes, summaryTemplate }: EnvironmentNoticeConfig) => request<EnvironmentNoticeConfig>({ url: '/telegram/environment-notice', method: 'put', data: { intervalMinutes, summaryTemplate } });
+export const saveEnvironmentNotice = ({ intervalMinutes, summaryTemplate, filter }: EnvironmentNoticeConfig) => request<EnvironmentNoticeConfig>({ url: '/telegram/environment-notice', method: 'put', data: { intervalMinutes, summaryTemplate, filter } });
 export const editEnvironmentTemplate = (kind: EnvironmentKind, name: string, template?: string) => request<NoticeTemplate[]>({ url: '/telegram/environment-notice/templates', method: template === undefined ? 'delete' : 'post', data: { kind, name, template } });
-export const testEnvironmentNotice = (kind: EnvironmentKind, template: string) => request<{ messages: number; targets: number }>({ url: '/telegram/environment-notice/test', method: 'post', data: { kind, template } });
-export const saveTelegramChannelNotice = ({ enabled, intervalMinutes, template }: TelegramChannelNoticeConfig) => request<TelegramChannelNoticeConfig>({ url: '/telegram/channel-notice', method: 'put', data: { enabled, intervalMinutes, template } });
+export const testEnvironmentNotice = (kind: EnvironmentKind, template: string, filter: TelegramEnvironmentNoticeFilter) => request<{ messages: number; targets: number }>({ url: '/telegram/environment-notice/test', method: 'post', data: { kind, template, filter } });
+export const saveTelegramChannelNotice = ({ enabled, intervalMinutes, template, filter }: TelegramChannelNoticeConfig) => request<TelegramChannelNoticeConfig>({ url: '/telegram/channel-notice', method: 'put', data: { enabled, intervalMinutes, template, filter } });
 export const saveTelegramChannelNoticeTemplate = (data: { name: string; template: string }) => request<TelegramChannelNoticeConfig>({ url: '/telegram/channel-notice/templates', method: 'post', data });
 export const deleteTelegramChannelNoticeTemplate = (name: string) => request<TelegramChannelNoticeConfig>({ url: '/telegram/channel-notice/templates', method: 'delete', data: { name } });
-export const testTelegramChannelNotice = (template: string) => request<{ messages: number; targets: number }>({ url: '/telegram/channel-notice/test', method: 'post', data: { template } });
+export const testTelegramChannelNotice = (template: string, filter: TelegramChannelNoticeFilter) => request<{ messages: number; targets: number }>({ url: '/telegram/channel-notice/test', method: 'post', data: { template, filter } });
 export const testTelegramConnection = () => request<{ success: boolean; message: string }>({ url: '/telegram/connection-test', method: 'post' });
 export const fetchTelegramTargets = () => request<TelegramTarget[]>({ url: '/telegram/targets' });
 export const saveTelegramTarget = (id: string, data: Pick<TelegramTarget, 'version' | 'name' | 'enabled' | 'scope'>) => request({ url: `/telegram/targets/${id}`, method: 'patch', data });

@@ -9,6 +9,7 @@ import { TelegramRuntimeService } from './telegram-runtime.service';
 import { TelegramAuthService } from './telegram-auth.service';
 import { ACTIONS } from './telegram-policy';
 import { page, text } from './telegram-input';
+import { syncedNoticeChannels } from './notice-filter';
 
 type ActorRequest = { user: { uid: string } };
 
@@ -37,6 +38,31 @@ export class TelegramController {
   async deleteEnvironmentTemplate(@Body() body: unknown) { return ApiRes.success(await this.telegram.editEnvironmentTemplate(body, true)); }
   @Put('environment-notice') @UsePermissions({ resource: 'telegram', action: 'update' }) @Log('Telegram', '保存环境通知设置')
   async saveEnvironmentNotice(@Body() body: unknown) { return ApiRes.success(await this.telegram.saveEnvironmentNoticeConfig(body)); }
+  @Get('notice-channels') @UsePermissions({ resource: 'telegram', action: 'read' })
+  async noticeChannels(@Request() request: ActorRequest) {
+    if (!await this.auth.allowed(request.user.uid, 'site:read')) return ApiRes.success([]);
+    const rows = await this.prisma.epayChannel.findMany({
+      where: syncedNoticeChannels,
+      select: { id: true, code: true, name: true, site: { select: { id: true, name: true } } },
+      orderBy: [{ site: { name: 'asc' } }, { code: 'asc' }],
+    });
+    return ApiRes.success(rows.map(({ id, code, name, site }) => ({
+      id, label: `#${code} ${name}`, groupId: site.id, groupLabel: site.name,
+    })));
+  }
+  @Get('notice-environments') @UsePermissions({ resource: 'telegram', action: 'read' })
+  async noticeEnvironments(@Request() request: ActorRequest) {
+    if (!await this.auth.allowed(request.user.uid, 'account:read')) return ApiRes.success([]);
+    const rows = await this.prisma.account.findMany({
+      where: { profilePresent: true },
+      select: { id: true, name: true, profileNo: true, externalId: true, collector: { select: { id: true, name: true } } },
+      orderBy: [{ collector: { name: 'asc' } }, { profileNo: 'asc' }, { id: 'asc' }],
+    });
+    return ApiRes.success(rows.map(({ id, name, profileNo, externalId, collector }) => ({
+      id, label: name ? `#${profileNo || externalId} ${name}` : `#${profileNo || externalId}`,
+      groupId: collector?.id ?? null, groupLabel: collector?.name ?? '未分配采集端',
+    })));
+  }
   @Get('channel-notice') @UsePermissions({ resource: 'telegram', action: 'read' })
   async channelNotice() { return ApiRes.success(await this.telegram.channelNoticeConfig()); }
   @Post('channel-notice/test') @UsePermissions({ resource: 'telegram', action: 'test' })

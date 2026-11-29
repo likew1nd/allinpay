@@ -30,7 +30,7 @@ async function send() {
   if (busy.value) return;
   busy.value = true;
   try {
-    const result = await api.testEnvironmentNotice(props.kind, template.value);
+    const result = await api.testEnvironmentNotice(props.kind, template.value, props.config.filter);
     if (!result.error) window.$message?.success('已提交 ' + result.data.messages + ' 条消息，目标群或话题：' + result.data.targets + ' 个。可在运行记录查看结果。');
   } finally { busy.value = false; }
 }
@@ -50,5 +50,5 @@ async function send() {
     </ElFormItem>
   </ElForm>
   <ElButton v-if="hasAuth('telegram:test')" :loading="busy" :disabled="disabled || !template.trim()" @click="send">立即测试发送到 TG</ElButton>
-  <p class="mt-8px text-13px text-[var(--el-text-color-secondary)]">按当前模板发送至已配置的巡检摘要接收群。</p>
+  <p class="mt-8px text-13px text-[var(--el-text-color-secondary)]">按当前筛选和模板发送至已配置的巡检摘要接收群。</p>
 </template>

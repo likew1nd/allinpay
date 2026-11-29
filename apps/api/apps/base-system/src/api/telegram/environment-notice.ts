@@ -3,6 +3,7 @@ import { Prisma, TelegramBot, TelegramTarget } from '@prisma/client';
 import { PrismaService } from '@lib/shared/prisma/prisma.service';
 import { hash, incidentHeading } from '../notification/notification.types';
 import { noticeTargets } from './channel-notice-targets';
+import { readNoticeFilter, type NoticeFilter } from './notice-filter';
 import { accountWhere, readScope } from './telegram-policy';
 import { activeTemplate, envPresets, fillEnvTemplate, perEnvironment, previousSummary } from './environment-template';
 import { BadRequestException } from '@nestjs/common';
@@ -17,6 +18,8 @@ const fields = {
   balance: true, balanceAt: true, unavailableBalance: true, pendingBalance: true,
 } satisfies Prisma.AccountSelect;
 export type Environment = Prisma.AccountGetPayload<{ select: typeof fields }>;
+const summaryFields = { ...fields, monitoringEnabled: true } satisfies Prisma.AccountSelect;
+type SummaryEnvironment = Prisma.AccountGetPayload<{ select: typeof summaryFields }>;
 const login = { HEALTHY: '已登录', AUTH_EXPIRED: '登录已失效', CAPTCHA_REQUIRED: '需要验证码', DEGRADED: '采集异常', PASSWORD_REJECTED: '密码错误', ENV_UNAVAILABLE: '环境不可用', UNKNOWN: '未知' };
 const stamp = (date: Date) => date.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 const short = (name: string) => name.replace(/[\r\n]+/g, ' ').slice(0, 120);
@@ -26,38 +29,43 @@ function accountFields(row: Environment) {
   const money = [row.balance, row.unavailableBalance, row.pendingBalance].map(value => value?.toFixed(2) ?? '—');
   return { BH: short(row.profileNo || row.externalId), HJ: short(row.name || '—'), DL: login[row.status], ZH: business, KY: money[0], BKY: money[1], DJS: money[2] };
 }
-interface Entry { id: string; collector?: string; detail?: string; pending?: boolean; rank?: number }
+interface Entry { id: string; collector?: string; detail?: string; pending?: boolean; unmonitored?: boolean; rank?: number }
 const clock = (date: Date) => date.toISOString().slice(11, 16);
-function summaryEntry(row: Environment, rowTemplate: string | undefined, at: Date): Entry {
-  const restricted = row.restrictionActive || row.judicialActive || ['RESTRICTED', 'JUDICIAL'].includes(row.businessStatus);
-  const loginIssue = row.status !== 'HEALTHY' && row.status !== 'UNKNOWN';
-  const pending = row.status === 'UNKNOWN' || row.businessStatus === 'UNKNOWN';
+function summaryState(row: SummaryEnvironment) {
+  if (!row.monitoringEnabled) return { status: 'UNMONITORED', rank: 1 };
+  if (row.restrictionActive || row.judicialActive || ['RESTRICTED', 'JUDICIAL'].includes(row.businessStatus)) return { status: 'ABNORMAL', rank: 3 };
+  if (row.status !== 'HEALTHY' && row.status !== 'UNKNOWN') return { status: 'ABNORMAL', rank: 2 };
+  if (row.status === 'UNKNOWN' || row.businessStatus === 'UNKNOWN') return { status: 'PENDING', rank: 1 };
+  return { status: 'NORMAL', rank: 0 };
+}
+function summaryEntry(row: SummaryEnvironment, { status, rank }: ReturnType<typeof summaryState>, rowTemplate: string | undefined, at: Date): Entry {
   const f = accountFields(row);
   const money = (value: string) => value.replace(/\B(?=(\d{3})+\.)/g, ',');
   if (rowTemplate) {
-    const rank = restricted ? 3 : loginIssue ? 2 : pending ? 1 : 0;
     return { id: row.id, rank, detail: fillEnvTemplate(rowTemplate, { ...f, ZT: ['🟢','⚪','🟠','🔴'][rank],
-      DL: row.status === 'AUTH_EXPIRED' ? '已掉线' : f.DL, KY: money(f.KY), BKY: money(f.BKY), DJS: money(f.DJS),
+      DL: status === 'UNMONITORED' ? '未监控' : row.status === 'AUTH_EXPIRED' ? '已掉线' : f.DL, KY: money(f.KY), BKY: money(f.BKY), DJS: money(f.DJS),
       CJD: short(row.collector?.name || '未分配采集端'), SJ: stamp(at), CJSJ: row.balanceAt ? stamp(row.balanceAt) : '—' }) };
   }
-  if (!restricted && !loginIssue) return { id: row.id, pending };
+  if (status !== 'ABNORMAL') return { id: row.id, pending: status === 'PENDING', unmonitored: status === 'UNMONITORED' };
   const hasBalance = [row.balance, row.unavailableBalance, row.pendingBalance].some(value => value != null);
   const balance = row.status === 'HEALTHY' && hasBalance
     ? '可用 ' + money(f.KY) + ' · 不可用 ' + money(f.BKY) + ' · 待结算 ' + money(f.DJS)
     : '余额未更新' + (row.balanceAt ? ' · 最近成功采集 ' + clock(row.balanceAt) + ' UTC' : ' · 暂无成功采集记录');
-  return { id: row.id, detail: [(restricted ? '🔴' : '🟠') + ' #' + f.BH + '｜' + f.HJ,
+  return { id: row.id, detail: [(rank === 3 ? '🔴' : '🟠') + ' #' + f.BH + '｜' + f.HJ,
     '登录：' + (row.status === 'AUTH_EXPIRED' ? '已掉线' : f.DL) + ' · 账号：' + f.ZH, balance].join('\n') };
 }
 interface Digest { collectorId?: string | null; collector?: string; entries: Entry[]; template?: string; perRow?: boolean }
 // 把快照与环境 ID 一起排队，发送前剔除已移出该群范围的环境；投递成功才用最终正文替换。
-export function digestParts(rows: Environment[], template = envPresets.summary[0].template, at = new Date()): Digest[] {
+export function digestParts(rows: SummaryEnvironment[], template = envPresets.summary[0].template, at = new Date(), statuses?: string[]): Digest[] {
   const perRow = perEnvironment(template);
-  if (!rows.length) return [];
-  const entries = rows.map(row => {
-    const entry = summaryEntry(row, perRow ? template : undefined, at);
+  const entries = rows.flatMap(row => {
+    const state = summaryState(row);
+    if (statuses && !statuses.includes(state.status)) return [];
+    const entry = summaryEntry(row, state, perRow ? template : undefined, at);
     if (!perRow) entry.collector = short(row.collector?.name || '未分配采集端');
-    return entry;
+    return [entry];
   });
+  if (!entries.length) return [];
   const priority = (entry: Entry) => entry.rank ?? (entry.detail?.startsWith('🔴') ? 2 : entry.detail ? 1 : 0);
   entries.sort((a, b) => priority(b) - priority(a));
   return [{ template, perRow, entries }];
@@ -74,9 +82,10 @@ export function renderDigest(part: Digest, at: Date, entries = part.entries) {
   if (part.perRow) return entries.map(row => row.detail).join('\n\n');
   const abnormal = entries.flatMap(row => row.detail ? [row.detail] : []);
   const pending = entries.filter(row => row.pending).length;
-  const healthy = entries.length - abnormal.length - pending;
+  const unmonitored = entries.filter(row => row.unmonitored).length;
+  const healthy = entries.length - abnormal.length - pending - unmonitored;
   return fillEnvTemplate(part.template ?? previousSummary, { CJD: part.collector ?? [...new Set(entries.map(row => row.collector))].join('、'), SJ: clock(at) + ' UTC', ZS: String(entries.length), YC: String(abnormal.length), MX: abnormal.join('\n\n'),
-    DQR: pending ? '⚪ ' + pending + ' 个环境：状态待确认' : '',
+    DQR: [pending ? '⚪ ' + pending + ' 个环境：状态待确认' : '', unmonitored ? '⚪ ' + unmonitored + ' 个环境：未监控' : ''].filter(Boolean).join('\n'),
     ZC: healthy ? '🟢 ' + (healthy < entries.length ? '其余 ' : '') + healthy + ' 个环境：已登录，账号正常' : '' }).replace(/\n{3,}/g, '\n\n');
 }
 export async function scheduleEnvironmentSummary(db: PrismaService, bot: TelegramBot, now: Date) {
@@ -93,15 +102,18 @@ export async function scheduleEnvironmentSummary(db: PrismaService, bot: Telegra
     await queueEnvironment(tx, bot, now, ids, await activeTemplate(tx, 'summary'), false);
   });
 }
-export async function queueEnvironment(tx: Prisma.TransactionClient, bot: TelegramBot, now: Date, ids: string[], template: string, manual: boolean, requireAll = manual) {
+export async function queueEnvironment(tx: Prisma.TransactionClient, bot: TelegramBot, now: Date, ids: string[], template: string, manual: boolean, requireAll = manual, draft?: NoticeFilter) {
     let messages = 0, recipients = 0;
     const batch = manual ? randomUUID() : String(now.getTime());
     const targets = await tx.telegramTarget.findMany({ where: { id: { in: ids }, botId: bot.botId!, enabled: true, verified: true, archived: false } });
     if (requireAll && targets.length !== ids.length) throw new BadRequestException('接收群已停用或失效，请重新选择');
+    if (!targets.length) return { messages, targets: recipients };
+    const filter = draft ?? await readNoticeFilter(tx, 'environment');
+    if (!filter.statuses.length || filter.subjectIds?.length === 0) return { messages, targets: recipients };
     for (const target of targets) {
       const destination = { botId: bot.botId!, epoch: bot.dispatchEpoch, targetId: target.id, chatId: target.chatId, threadKey: target.threadKey, createdAt: now };
-      const rows = await tx.account.findMany({ where: { ...accountWhere([readScope(target.scope)]), profilePresent: true }, select: fields, orderBy: [{ collectorId: 'asc' }, { profileNo: 'asc' }, { id: 'asc' }] });
-      const deliveries = digestParts(rows, template, now).map((part, index) => ({ ...destination, id: randomUUID(), kind: manual ? 'ENV_SUMMARY_TEST' : 'ENV_SUMMARY', text: JSON.stringify(part), dedupeKey: hash('env-summary:' + bot.dispatchEpoch + ':' + batch + ':' + target.id + ':' + index) }));
+      const rows = await tx.account.findMany({ where: { ...accountWhere([readScope(target.scope)]), profilePresent: true, ...(filter.subjectIds !== null && { id: { in: filter.subjectIds } }) }, select: summaryFields, orderBy: [{ collectorId: 'asc' }, { profileNo: 'asc' }, { id: 'asc' }] });
+      const deliveries = digestParts(rows, template, now, filter.statuses).map((part, index) => ({ ...destination, id: randomUUID(), kind: manual ? 'ENV_SUMMARY_TEST' : 'ENV_SUMMARY', text: JSON.stringify(part), dedupeKey: hash('env-summary:' + bot.dispatchEpoch + ':' + batch + ':' + target.id + ':' + index) }));
       if (deliveries.length) { await tx.telegramDelivery.createMany({ data: deliveries, skipDuplicates: true }); recipients++; messages += deliveries.length; }
     }
     return { messages, targets: recipients };

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { Prisma, TelegramBot } from '@prisma/client';
+import { Prisma, type SiteChannelStatus, TelegramBot } from '@prisma/client';
 import { Api } from 'grammy';
 import type { Update } from 'grammy/types';
 import { PrismaService } from '@lib/shared/prisma/prisma.service';
@@ -19,6 +19,7 @@ import { scheduleEnvironmentSummary, queueEnvironment, summaryPrefix } from './e
 import { getNotificationRoutes } from './notification-routing';
 import { activeTemplate, envKind, envTemplate } from './environment-template';
 import { noticeTargets, parseNoticeTargets } from './channel-notice-targets';
+import { parseNoticeFilter, readNoticeFilter, type NoticeFilter } from './notice-filter';
 
 @Injectable()
 export class TelegramRuntimeService implements OnModuleDestroy {
@@ -187,7 +188,8 @@ export class TelegramRuntimeService implements OnModuleDestroy {
   }
 
   async testEnvironmentNotice(input: unknown) {
-    const body = object(input, ['kind','template','targetIds']);
+    const body = object(input, ['kind','template','targetIds','filter']);
+    const filter = parseNoticeFilter('environment', body.filter);
     const kind = envKind(body.kind), template = envTemplate(kind, body.template);
     const draft = body.targetIds === undefined ? undefined : readIds(body.targetIds);
     const bot = await this.prisma.telegramBot.findUnique({ where: { id: 'default' } });
@@ -195,25 +197,26 @@ export class TelegramRuntimeService implements OnModuleDestroy {
     const result = await this.prisma.$transaction(async tx => {
       if (draft) {
         if (!draft.length) throw new BadRequestException('请先选择接收群');
-        return queueEnvironment(tx, bot, new Date(), draft, template, true);
+        return queueEnvironment(tx, bot, new Date(), draft, template, true, true, filter);
       }
       const ids = await noticeTargets(tx, summaryPrefix) ?? [];
       if (!ids.length) throw new BadRequestException('请先在通知发送设置中配置接收群');
-      return queueEnvironment(tx, bot, new Date(), ids, template, true, false);
+      return queueEnvironment(tx, bot, new Date(), ids, template, true, false, filter);
     });
-    if (!result.messages) throw new BadRequestException('所选群范围内暂无环境，未发送');
+    if (!result.messages) throw new BadRequestException('所选群范围内没有符合筛选条件的环境，未发送');
     this.wake();
     return result;
   }
   async testChannelNotice(input: unknown) {
-    const body = object(input, ['template', 'targetIds']);
+    const body = object(input, ['template', 'targetIds', 'filter']);
+    const filter = parseNoticeFilter('channel', body.filter);
     const template = noticeTemplate(body.template);
     const draft = body.targetIds === undefined ? undefined : parseNoticeTargets(body.targetIds);
     const bot = await this.prisma.telegramBot.findUnique({ where: { id: 'default' } });
     if (!bot?.enabled || !bot.botId || !bot.tokenEncrypted) throw new BadRequestException('请先配置并启用 Telegram Bot');
     if (this.conflictVersion === bot.version) throw new BadRequestException('Bot 存在接入冲突，请检查 Bot 设置');
-    const result = await this.prisma.$transaction(tx => this.queueChannelNotices(tx, bot, template, new Date(), randomUUID(), 'CHANNEL_TEST', draft));
-    if (!result.messages) throw new BadRequestException('没有可发送的通道，请检查群是否已验证并启用，以及群范围内是否有已同步的通道');
+    const result = await this.prisma.$transaction(tx => this.queueChannelNotices(tx, bot, template, new Date(), randomUUID(), 'CHANNEL_TEST', draft, filter));
+    if (!result.messages) throw new BadRequestException('没有可发送的通道，请检查接收群及群范围内是否有符合筛选条件的通道');
     // 空闲时立即唤起投递；已有工作循环时记下来，本轮结束后马上再跑；其他实例持有租约时，由持有者继续发送。
     this.wake();
     return result;
@@ -240,11 +243,20 @@ export class TelegramRuntimeService implements OnModuleDestroy {
     return { cancelled: cancelled.count, revoked, failed, sending: rows.filter(item => item.status === 'SENDING').length };
   }
 
-  private async queueChannelNotices(tx: Prisma.TransactionClient, bot: TelegramBot, template: string, now: Date, batch: string, kind: 'CHANNEL_NOTICE' | 'CHANNEL_TEST', draft?: string[] | null) {
+  private async queueChannelNotices(tx: Prisma.TransactionClient, bot: TelegramBot, template: string, now: Date, batch: string, kind: 'CHANNEL_NOTICE' | 'CHANNEL_TEST', draft?: string[] | null, draftFilter?: NoticeFilter) {
     const ids = draft === undefined ? await noticeTargets(tx) : draft;
     const targets = await tx.telegramTarget.findMany({ where: { botId: bot.botId!, enabled: true, verified: true, archived: false, ...(ids !== null && { id: { in: ids } }) } });
     if (!targets.length) return { messages: 0, targets: 0 };
-    const sites = await tx.epaySite.findMany({ where: { activeSyncId: { not: null } }, include: { channels: { where: { sourceVersion: { not: null } }, orderBy: { code: 'asc' } } } });
+    const filter = draftFilter ?? await readNoticeFilter(tx, 'channel');
+    if (!filter.statuses.length || filter.subjectIds?.length === 0) return { messages: 0, targets: 0 };
+    const sites = await tx.epaySite.findMany({
+      where: { activeSyncId: { not: null } },
+      include: { channels: { where: {
+        sourceVersion: { not: null },
+        status: { in: filter.statuses as SiteChannelStatus[] },
+        ...(filter.subjectIds !== null && { id: { in: filter.subjectIds } }),
+      }, orderBy: { code: 'asc' } } },
+    });
     const snapshots: ChannelNoticeSite[] = [];
     for (const site of sites) {
       if (!site.channels.length) continue;

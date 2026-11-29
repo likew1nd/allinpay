@@ -120,7 +120,7 @@ export function noticePreview(key: string, label: string, at: Date, template?: s
   }
   if (key === 'ENV_SUMMARY' && template) {
     const sample = [environment(at, 'ACCOUNT_RESTRICTION'), environment(at, 'ACCOUNT_LOGIN_REQUIRED', '023'), environment(at, '', '031')];
-    return digestParts(sample, template, at).map(part => ({ kind: 'ENV_SUMMARY_PREVIEW', text: test + renderDigest(part, at) }));
+    return digestParts(sample.map(row => ({ ...row, monitoringEnabled: true })), template, at).map(part => ({ kind: 'ENV_SUMMARY_PREVIEW', text: test + renderDigest(part, at) }));
   }
   if (key === 'TRANSFER_QR') {
     const expiry = new Date(+at + 8 * 60_000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' });

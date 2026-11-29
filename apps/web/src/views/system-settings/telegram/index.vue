@@ -3,7 +3,7 @@ import EpaySearchFields from '@/components/custom/epay-search-fields.vue';
 import { useAutoRefresh } from '@/hooks/common/auto-refresh';
 import { useUITable } from '@/hooks/common/table';
 import { useTableQuery } from '@/hooks/common/table-query';
-import { computed, onDeactivated, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import * as api from '@/service/api/telegram';
 import { useAuth } from '@/hooks/business/auth';
@@ -13,6 +13,7 @@ import BindingCode from './modules/binding-code.vue';
 import NoticeFieldReference from './modules/notice-field-reference.vue';
 import NotificationRoutes from './modules/notification-routes.vue';
 import NoticeTargetSelect from './modules/notice-target-select.vue';
+import NoticeContentFilter from './modules/notice-content-filter.vue';
 import EnvironmentTemplateEditor from './modules/environment-template-editor.vue';
 
 const { hasAuth } = useAuth();
@@ -37,6 +38,27 @@ const recordKind = ref<'deliveries' | 'executions'>('deliveries');
 const channelNotice = ref<api.TelegramChannelNoticeConfig>();
 const templateName = ref('');
 const environmentNotice = ref<api.EnvironmentNoticeConfig>();
+const noticeSubjects = reactive({
+  channel: { options: undefined as api.TelegramNoticeSubject[] | undefined, loading: false },
+  environment: { options: undefined as api.TelegramNoticeSubject[] | undefined, loading: false }
+});
+
+async function loadNoticeSubjects(kind: keyof typeof noticeSubjects) {
+  const state = noticeSubjects[kind];
+  if (state.options || state.loading) return;
+  state.loading = true;
+  try {
+    const fetchOptions = kind === 'channel' ? api.fetchTelegramNoticeChannels : api.fetchTelegramNoticeEnvironments;
+    const { data, error } = await fetchOptions();
+    if (!error) state.options = data;
+  } finally { state.loading = false; }
+}
+
+function onTabChange(name: string | number) {
+  if (name === 'records') void loadRecords();
+  if (name === 'channel-notice') void loadNoticeSubjects('channel');
+  if (name === 'environment-notice') void loadNoticeSubjects('environment');
+}
 async function saveNoticeGroups(key: 'CHANNEL_NOTICE' | 'ENV_SUMMARY', ids: string[] | null) {
   if (ids === null || saving.value || !hasAuth('telegram:update')) return;
   saving.value = true;
@@ -143,7 +165,7 @@ async function testChannelNotice() {
   if (!channelNotice.value || testingNotice.value) return;
   testingNotice.value = true;
   try {
-    const result = await api.testTelegramChannelNotice(channelNotice.value.template);
+    const result = await api.testTelegramChannelNotice(channelNotice.value.template, channelNotice.value.filter);
     if (!result.error) window.$message?.success(`已提交 ${result.data.messages} 条测试消息，目标群或话题：${result.data.targets} 个。可在投递记录查看结果。`);
   } finally { testingNotice.value = false; }
 }
@@ -237,7 +259,7 @@ useAutoRefresh(() => tab.value === 'records' ? refreshRecords() : load(true), un
   <div class="flex-col-stretch gap-16px">
     <ElCard v-loading="loading" class="card-wrapper">
       <template #header><div class="flex flex-wrap items-center justify-between gap-8px"><span>Telegram 设置</span><ElButton v-if="tab === 'bot'" @click="load()">刷新配置</ElButton></div></template>
-      <ElTabs v-model="tab" @tab-change="tab === 'records' && loadRecords()">
+      <ElTabs v-model="tab" @tab-change="onTabChange">
         <ElTabPane label="Bot 连接" name="bot">
           <ElAlert :closable="false" type="info" title="接入顺序：保存并启用 Bot → 私聊绑定本人 → 生成群接入码 → 设置通知接收群与命令授权。" class="mb-16px" />
           <ElDescriptions v-if="config" :column="1" border class="mb-16px">
@@ -285,6 +307,15 @@ useAutoRefresh(() => tab.value === 'records' ? refreshRecords() : load(true), un
                   <ElFormItem label="接收群或话题" class="min-w-0 flex-1 basis-240px">
                     <NoticeTargetSelect :model-value="channelNotice.targetIds" :targets="targets" @update:model-value="saveNoticeGroups('CHANNEL_NOTICE', $event)" />
                   </ElFormItem>
+                  <NoticeContentFilter
+                    v-model:statuses="channelNotice.filter.statuses"
+                    v-model:ids="channelNotice.filter.channelIds"
+                    :status-options="channelNotice.statusOptions"
+                    :options="noticeSubjects.channel.options"
+                    :loading="noticeSubjects.channel.loading"
+                    subject="通道"
+                    class="w-full"
+                  />
                 </ElForm>
               </section>
               <ElDivider />
@@ -326,6 +357,14 @@ useAutoRefresh(() => tab.value === 'records' ? refreshRecords() : load(true), un
                 <NoticeTargetSelect :model-value="environmentNotice.summaryTargetIds" :targets="targets" @update:model-value="saveNoticeGroups('ENV_SUMMARY', $event)" />
               </ElFormItem>
             </div>
+              <NoticeContentFilter
+                v-model:statuses="environmentNotice.filter.statuses"
+                v-model:ids="environmentNotice.filter.environmentIds"
+                :status-options="environmentNotice.statusOptions"
+                :options="noticeSubjects.environment.options"
+                :loading="noticeSubjects.environment.loading"
+                subject="环境"
+              />
             </ElForm>
             <EnvironmentTemplateEditor v-model="environmentNotice.summaryTemplate" kind="summary" :config="environmentNotice" :disabled="saving || !config" @library="environmentNotice.savedTemplates.summary = $event" />
             <ElButton v-if="hasAuth('telegram:update')" type="primary" :loading="saving" :disabled="!config" @click="saveEnvironmentNotice">保存环境通知</ElButton>
