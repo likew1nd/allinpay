@@ -83,6 +83,7 @@ export class UserWriteRepository implements UserWriteRepoPort {
         where: { id: user.id },
         data: {
           username: user.username,
+          password: user.password?.getValue(),
           nickName: user.nickName,
           status: user.status,
           avatar: user.avatar,

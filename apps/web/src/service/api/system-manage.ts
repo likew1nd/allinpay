@@ -207,7 +207,7 @@ export function fetchSaveUser(
       avatar: null,
       status: toStatus(model.status),
       roleIds: model.userRoles,
-      ...(id ? {} : { domain: 'built-in', password: model.password })
+      ...(id ? { password: model.password || undefined } : { domain: 'built-in', password: model.password })
     }
   });
 }

@@ -46,6 +46,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   "site-management_polling-groups": () => import("@/views/site-management/polling-groups/index.vue"),
   "strategy-center_adjustments": () => import("@/views/strategy-center/adjustments/index.vue"),
   "strategy-center_groups": () => import("@/views/strategy-center/groups/index.vue"),
+  "system-settings_account-profile": () => import("@/views/system-settings/account-profile/index.vue"),
   "system-settings_mfa": () => import("@/views/system-settings/mfa/index.vue"),
   "system-settings_telegram": () => import("@/views/system-settings/telegram/index.vue"),
 };

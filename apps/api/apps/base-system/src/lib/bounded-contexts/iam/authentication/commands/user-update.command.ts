@@ -12,5 +12,6 @@ export class UserUpdateCommand implements ICommand {
     readonly uid: string,
     readonly status?: Status,
     readonly roleIds?: string[],
+    readonly password?: string,
   ) {}
 }

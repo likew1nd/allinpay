@@ -200,6 +200,7 @@ const local: App.I18n.Schema = {
     'system-settings_user-permissions': '用户与权限',
     'system-settings_telegram': 'Telegram 设置',
     'system-settings_mfa': '多因素认证',
+    'system-settings_account-profile': '账号资料',
     login: '登录',
     403: '无权限',
     404: '页面不存在',
@@ -215,6 +216,17 @@ const local: App.I18n.Schema = {
     exception_500: '500'
   },
   page: {
+    accountProfile: {
+      details: '账号资料',
+      saveDetails: '保存资料',
+      changePassword: '修改密码',
+      currentPassword: '当前密码',
+      newPassword: '新密码',
+      confirmPassword: '确认新密码',
+      optionalPassword: '留空则保留当前密码',
+      passwordLength: '新密码至少需要 6 个字符',
+      passwordUpdated: '密码已修改'
+    },
     scriptSettings: {
       closeRestrictedChannels: '账号受限时自动关闭关联通道',
       closeRestrictedChannelsHint: '开启并保存后立即处理当前受限账号。后续巡检发现商家资金限制或司法限制时，自动关闭其已启用的关联通道。',
@@ -601,6 +613,8 @@ const local: App.I18n.Schema = {
         accountLabel: '账号',
         passwordLabel: '密码',
         submitLogin: '登录工作台',
+        mfaCodeLabel: '验证器验证码',
+        mfaCodePlaceholder: '请输入 6 位验证码',
         rememberAccount: '记住账号',
         userNamePlaceholder: '请输入用户名',
         phonePlaceholder: '请输入手机号',

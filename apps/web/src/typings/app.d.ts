@@ -436,6 +436,17 @@ declare namespace App {
       };
       route: Record<string, string>;
       page: {
+        accountProfile: {
+          details: string;
+          saveDetails: string;
+          changePassword: string;
+          currentPassword: string;
+          newPassword: string;
+          confirmPassword: string;
+          optionalPassword: string;
+          passwordLength: string;
+          passwordUpdated: string;
+        };
         scriptSettings: {
           closeRestrictedChannels: string;
           closeRestrictedChannelsHint: string;
@@ -811,6 +822,8 @@ declare namespace App {
             accountLabel: string;
             passwordLabel: string;
             submitLogin: string;
+            mfaCodeLabel: string;
+            mfaCodePlaceholder: string;
             rememberAccount: string;
             userNamePlaceholder: string;
             phonePlaceholder: string;

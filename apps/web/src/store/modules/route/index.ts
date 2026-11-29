@@ -7,7 +7,7 @@ import { router } from '@/router';
 import { fetchGetConstantRoutes, fetchGetUserRoutes, fetchIsRouteExist } from '@/service/api';
 import { SetupStoreId } from '@/enum';
 import { createStaticRoutes, getAuthVueRoutes } from '@/router/routes';
-import { withStrategyLogMenu } from '@/router/routes/business';
+import { withAccountProfileMenu, withStrategyLogMenu } from '@/router/routes/business';
 import { ROOT_ROUTE } from '@/router/routes/builtin';
 import { getRouteName, getRoutePath } from '@/router/elegant/transform';
 import { useAuthStore } from '../auth';
@@ -213,15 +213,16 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     const { data, error } = await fetchGetUserRoutes();
 
     if (!error) {
-      const { routes, home } = data;
+      const { routes, home = '' } = data;
+      const homeRoute = home || 'system-settings_account-profile';
 
-      addAuthRoutes(routes);
+      addAuthRoutes(withAccountProfileMenu(routes));
 
       handleConstantAndAuthRoutes();
 
-      setRouteHome(home);
+      setRouteHome(homeRoute);
 
-      handleUpdateRootRouteRedirect(home);
+      handleUpdateRootRouteRedirect(homeRoute);
 
       setIsInitAuthRoute(true);
     } else {

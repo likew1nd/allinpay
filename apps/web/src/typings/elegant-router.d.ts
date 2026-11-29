@@ -60,6 +60,7 @@ declare module "@elegant-router/types" {
     "strategy-center_adjustments": "/strategy-center/adjustments";
     "strategy-center_groups": "/strategy-center/groups";
     "system-settings": "/system-settings";
+    "system-settings_account-profile": "/system-settings/account-profile";
     "system-settings_mfa": "/system-settings/mfa";
     "system-settings_telegram": "/system-settings/telegram";
   };
@@ -159,6 +160,7 @@ declare module "@elegant-router/types" {
     | "site-management_polling-groups"
     | "strategy-center_adjustments"
     | "strategy-center_groups"
+    | "system-settings_account-profile"
     | "system-settings_mfa"
     | "system-settings_telegram"
   >;

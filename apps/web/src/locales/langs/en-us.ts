@@ -200,6 +200,7 @@ const local: App.I18n.Schema = {
     'system-settings_user-permissions': 'Users & Permissions',
     'system-settings_telegram': 'Telegram Settings',
     'system-settings_mfa': 'Multi-factor Authentication',
+    'system-settings_account-profile': 'Account Profile',
     login: 'Login',
     403: 'No Permission',
     404: 'Page Not Found',
@@ -215,6 +216,17 @@ const local: App.I18n.Schema = {
     exception_500: '500'
   },
   page: {
+    accountProfile: {
+      details: 'Account Profile',
+      saveDetails: 'Save Profile',
+      changePassword: 'Change Password',
+      currentPassword: 'Current Password',
+      newPassword: 'New Password',
+      confirmPassword: 'Confirm New Password',
+      optionalPassword: 'Leave blank to keep the current password',
+      passwordLength: 'Use at least 6 characters',
+      passwordUpdated: 'Password updated'
+    },
     scriptSettings: {
       closeRestrictedChannels: 'Close linked channels when an account is restricted',
       closeRestrictedChannelsHint: 'Saving this setting checks currently restricted accounts immediately. Future inspections close enabled channels linked to accounts with merchant or judicial restrictions.',
@@ -615,6 +627,8 @@ const local: App.I18n.Schema = {
         accountLabel: 'Account',
         passwordLabel: 'Password',
         submitLogin: 'Sign in to workspace',
+        mfaCodeLabel: 'Authenticator Code',
+        mfaCodePlaceholder: 'Enter the 6-digit code',
         rememberAccount: 'Remember account',
         userNamePlaceholder: 'Please enter user name',
         phonePlaceholder: 'Please enter phone number',

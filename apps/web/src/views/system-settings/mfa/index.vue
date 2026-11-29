@@ -105,7 +105,7 @@ onUnmounted(clearSecrets);
         type="info"
         show-icon
         :closable="false"
-        title="开启后，确认转账、开启自动转账都需要当前操作人的验证器验证码。"
+        title="开启后，已绑定验证器的账号登录时需要输入 6 位验证码。未绑定的账号仍可使用密码登录。"
       />
       <ElDescriptions v-if="status" :column="1" border class="mt-16px">
         <ElDescriptionsItem label="系统 MFA">
@@ -163,7 +163,7 @@ onUnmounted(clearSecrets);
         class="mb-16px"
         type="warning"
         :closable="false"
-        title="此设置对整个系统生效。开启和关闭都需要验证码；同一枚验证码只能使用一次。"
+        title="此设置影响已绑定验证器的账号下次登录。开启和关闭都需要验证码，每枚验证码只能使用一次。"
       />
       <ElForm
         ref="formRef"

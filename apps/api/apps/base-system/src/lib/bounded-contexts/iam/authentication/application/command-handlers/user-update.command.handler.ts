@@ -4,6 +4,7 @@ import { Status } from '@prisma/client';
 
 import { UserUpdateCommand } from '../../commands/user-update.command';
 import { UserReadRepoPortToken, UserWriteRepoPortToken } from '../../constants';
+import { Password } from '../../domain/password.value-object';
 import { User } from '../../domain/user';
 import { UserUpdateProperties } from '../../domain/user.read.model';
 import { UserReadRepoPort } from '../../ports/user.read.repo-port';
@@ -32,6 +33,7 @@ export class UserUpdateHandler
     const userUpdateProperties: UserUpdateProperties = {
       id: command.id,
       username: command.username,
+      password: command.password ? (await Password.hash(command.password)).getValue() : undefined,
       nickName: command.nickName,
       status:
         command.status ??

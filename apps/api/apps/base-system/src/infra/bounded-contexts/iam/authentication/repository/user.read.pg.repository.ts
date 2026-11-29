@@ -58,10 +58,11 @@ export class UserReadRepository implements UserReadRepoPort {
   async findUserByIdentifier(
     identifier: string,
   ): Promise<UserProperties | null> {
+    const account = await this.getUserByUsername(identifier);
+    if (account) return account;
     return this.prisma.sysUser.findFirst({
       where: {
         OR: [
-          { username: identifier },
           { email: identifier },
           { phoneNumber: identifier },
         ],

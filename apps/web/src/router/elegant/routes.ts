@@ -397,6 +397,15 @@ export const generatedRoutes: GeneratedRoute[] = [
     },
     children: [
       {
+        name: 'system-settings_account-profile',
+        path: '/system-settings/account-profile',
+        component: 'view.system-settings_account-profile',
+        meta: {
+          title: 'system-settings_account-profile',
+          i18nKey: 'route.system-settings_account-profile'
+        }
+      },
+      {
         name: 'system-settings_mfa',
         path: '/system-settings/mfa',
         component: 'view.system-settings_mfa',

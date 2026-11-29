@@ -66,6 +66,7 @@ export class AuthenticationController {
         'PC',
         port,
       ),
+      dto.mfaCode,
     );
     return ApiRes.success(token);
   }

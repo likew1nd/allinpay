@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 
 export class Password {
@@ -8,6 +9,9 @@ export class Password {
   }
 
   static async hash(password: string): Promise<Password> {
+    if (bcrypt.truncates(password)) {
+      throw new BadRequestException('密码不能超过 72 字节');
+    }
     const salt = await bcrypt.genSalt();
     const hashedPassword = await bcrypt.hash(password, salt);
     return new Password(hashedPassword);

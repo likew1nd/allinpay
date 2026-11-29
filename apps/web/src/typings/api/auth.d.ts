@@ -16,5 +16,12 @@ declare namespace Api {
       roles: string[];
       buttons: string[];
     }
+
+    interface AccountProfile {
+      username: string;
+      nickName: string;
+      email: string | null;
+      phoneNumber: string | null;
+    }
   }
 }

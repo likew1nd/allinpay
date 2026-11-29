@@ -4,6 +4,7 @@ import { enableStatusOptions } from '@/constants/business';
 import { fetchGetAllRoles, fetchSaveUser } from '@/service/api';
 import { useForm, useFormRules } from '@/hooks/common/form';
 import { $t } from '@/locales';
+import { useAuthStore } from '@/store/modules/auth';
 
 defineOptions({ name: 'UserOperateDrawer' });
 
@@ -15,6 +16,8 @@ interface Props {
 }
 
 const props = defineProps<Props>();
+const authStore = useAuthStore();
+const canResetPassword = computed(() => authStore.userInfo.roles.includes('ROLE_SUPER'));
 
 interface Emits {
   (e: 'submitted'): void;
@@ -101,7 +104,11 @@ async function handleSubmit() {
   if (!rolesLoaded.value) return;
   saving.value = true;
   try {
-    const { error } = await fetchSaveUser(model.value, props.operateType === 'edit' ? props.rowData?.id : undefined);
+    const editing = props.operateType === 'edit';
+    const { error } = await fetchSaveUser(
+      { ...model.value, password: !editing || canResetPassword.value ? model.value.password : '' },
+      editing ? props.rowData?.id : undefined
+    );
     if (error) return;
     window.$message?.success($t('common.updateSuccess'));
     closeDrawer();
@@ -127,12 +134,18 @@ watch(visible, () => {
         <ElInput v-model="model.userName" :placeholder="$t('page.manage.user.form.userName')" />
       </ElFormItem>
       <ElFormItem
-        v-if="operateType === 'add'"
-        :label="$t('page.login.common.passwordPlaceholder')"
+        v-if="operateType === 'add' || canResetPassword"
+        :label="operateType === 'add' ? $t('page.login.common.passwordLabel') : $t('page.accountProfile.newPassword')"
         prop="password"
-        :rules="[{ required: true, min: 6, message: $t('form.pwd.invalid'), trigger: 'blur' }]"
+        :rules="[{ required: operateType === 'add', min: 6, message: $t('page.accountProfile.passwordLength'), trigger: 'blur' }]"
       >
-        <ElInput v-model="model.password" type="password" show-password autocomplete="new-password" />
+        <ElInput
+          v-model="model.password"
+          type="password"
+          show-password
+          autocomplete="new-password"
+          :placeholder="operateType === 'edit' ? $t('page.accountProfile.optionalPassword') : undefined"
+        />
       </ElFormItem>
       <ElFormItem :label="$t('page.manage.user.nickName')" prop="nickName">
         <ElInput v-model="model.nickName" :placeholder="$t('page.manage.user.form.nickName')" />

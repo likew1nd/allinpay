@@ -92,38 +92,31 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
    *
    * @param userName User name
    * @param password Password
-   * @param [redirect=true] Whether to redirect after login. Default is `true`
+   * @param mfaCode 登录验证码
    */
-  async function login(userName: string, password: string, redirect = true) {
+  async function login(userName: string, password: string, mfaCode?: string) {
     startLoading();
-
-    const { data: loginToken, error } = await fetchLogin(userName, password);
-
-    if (!error) {
+    try {
+      const { data: loginToken, error } = await fetchLogin(userName, password, mfaCode);
+      if (error) return;
+      if ('mfaRequired' in loginToken) return loginToken;
       const pass = await loginByToken(loginToken);
 
       if (pass) {
-        // Check if the tab needs to be cleared
         const isClear = checkTabClear();
-        let needRedirect = redirect;
-
-        if (isClear) {
-          // If the tab needs to be cleared,it means we don't need to redirect.
-          needRedirect = false;
-        }
-        await redirectFromLogin(needRedirect);
+        await redirectFromLogin(!isClear);
 
         window.$notification?.success({
           title: $t('page.login.common.loginSuccess'),
           message: $t('page.login.common.welcomeBack', { userName: userInfo.userName }),
           duration: 4500
         });
+      } else {
+        await resetStore();
       }
-    } else {
-      resetStore();
+    } finally {
+      endLoading();
     }
-
-    endLoading();
   }
 
   async function loginByToken(loginToken: Api.Auth.LoginToken) {

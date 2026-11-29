@@ -8,6 +8,25 @@ const page = (name: string, path: string, title: string, icon: string, descripti
   meta: { title, i18nKey: `route.${name}`, icon, description }
 });
 
+const accountProfile = {
+  name: 'system-settings_account-profile',
+  path: '/system-settings/account-profile',
+  component: 'view.system-settings_account-profile',
+  meta: {
+    title: '账号资料',
+    i18nKey: 'route.system-settings_account-profile',
+    icon: 'tabler:user-circle',
+    order: 8
+  }
+} satisfies ElegantConstRoute;
+
+const systemSettings = {
+  name: 'system-settings',
+  path: '/system-settings',
+  component: 'layout.base',
+  meta: { title: '系统设置', i18nKey: 'route.system-settings', icon: 'tabler:settings', order: 8 }
+} satisfies ElegantConstRoute;
+
 export const businessRoutes = [
   {
     name: 'overview',
@@ -84,22 +103,30 @@ export const businessRoutes = [
     ]
   },
   {
-    name: 'system-settings',
-    path: '/system-settings',
-    component: 'layout.base',
-    meta: { title: '系统设置', i18nKey: 'route.system-settings', icon: 'tabler:settings', order: 8 },
+    ...systemSettings,
     children: [
       page(
         'system-settings_mfa',
         '/system-settings/mfa',
         '多因素认证',
         'tabler:shield-lock',
-        '绑定验证器，管理系统 MFA 开关。'
+        '绑定验证器，管理登录验证。'
       ),
-      page('system-settings_telegram', '/system-settings/telegram', 'Telegram 设置', 'tabler:brand-telegram')
+      page('system-settings_telegram', '/system-settings/telegram', 'Telegram 设置', 'tabler:brand-telegram'),
+      accountProfile
     ]
   }
 ] as unknown as CustomRoute[];
+
+// 账号资料属于每个已登录用户，动态菜单未分配系统设置时也提供入口。
+export function withAccountProfileMenu(routes: ElegantConstRoute[]): ElegantConstRoute[] {
+  const settings = routes.find(route => route.name === systemSettings.name);
+  if (!settings) return [...routes, { ...systemSettings, children: [accountProfile] }];
+  if (settings.children?.some(route => route.name === accountProfile.name)) return routes;
+  return routes.map(route => route === settings
+    ? { ...route, children: [...(route.children ?? []), accountProfile] }
+    : route);
+}
 
 // 按当前用户实际可见的入口折叠重复菜单，日志直达路由继续注册。
 export function withStrategyLogMenu(route: ElegantConstRoute, canReadLogs: boolean): ElegantConstRoute {

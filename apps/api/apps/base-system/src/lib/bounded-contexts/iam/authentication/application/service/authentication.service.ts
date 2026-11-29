@@ -7,6 +7,7 @@ import {
 import { EventPublisher, QueryBus } from '@nestjs/cqrs';
 import { JwtService } from '@nestjs/jwt';
 
+import { MfaService } from '@app/base-system/api/system-setting/mfa.service';
 import { TokensReadModel } from '@app/base-system/lib/bounded-contexts/iam/tokens/domain/tokens.read.model';
 import { TokensByRefreshTokenQuery } from '@app/base-system/lib/bounded-contexts/iam/tokens/queries/tokens.by-refresh_token.query';
 
@@ -33,6 +34,7 @@ export class AuthenticationService {
     private readonly repository: UserReadRepoPort,
     private queryBus: QueryBus,
     @Inject(SecurityConfig.KEY) private securityConfig: ISecurityConfig,
+    private readonly mfa: MfaService,
   ) {}
 
   async refreshToken(dto: RefreshTokenDTO) {
@@ -82,7 +84,8 @@ export class AuthenticationService {
 
   async execPasswordLogin(
     dto: PasswordIdentifierDTO,
-  ): Promise<{ token: string; refreshToken: string }> {
+    mfaCode?: string,
+  ): Promise<{ token: string; refreshToken: string } | { mfaRequired: true }> {
     const { identifier, password } = dto;
     const user = await this.repository.findUserByIdentifier(identifier);
     if (!user) {
@@ -93,6 +96,9 @@ export class AuthenticationService {
 
     if (!loginResult.success) {
       throw new BadRequestException(loginResult.message);
+    }
+    if (!(await this.mfa.verifyLogin(user.id, mfaCode))) {
+      return { mfaRequired: true };
     }
 
     const tokens = await this.generateAccessToken(

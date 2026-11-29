@@ -73,4 +73,10 @@ export class UserUpdateDto extends OmitType(UserCreateDto, [
   @IsString({ message: 'id must be a string' })
   @IsNotEmpty({ message: 'id cannot be empty' })
   id: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MinLength(6, { message: '新密码至少需要 6 个字符' })
+  password?: string;
 }

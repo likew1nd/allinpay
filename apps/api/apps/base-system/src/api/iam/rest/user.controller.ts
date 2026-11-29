@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Post,
@@ -26,6 +27,7 @@ import { AuthZGuard, UsePermissions } from '@lib/infra/casbin';
 import { ApiResponseDoc } from '@lib/infra/decorators/api-result.decorator';
 import { ApiRes } from '@lib/infra/rest/res.response';
 import { PaginationResult } from '@lib/shared/prisma/pagination';
+import { IAuthentication } from '@lib/typings/global';
 
 import { PageUsersDto } from '../dto/page-users.dto';
 import { UserCreateDto, UserUpdateDto } from '../dto/user.dto';
@@ -101,8 +103,11 @@ export class UserController {
   @ApiResponse({ status: 403, description: 'Forbidden.' })
   async updateUser(
     @Body() dto: UserUpdateDto,
-    @Request() req: any,
+    @Request() req: { user: IAuthentication },
   ): Promise<ApiRes<null>> {
+    if (dto.password !== undefined && !req.user.roles?.includes('ROLE_SUPER')) {
+      throw new ForbiddenException('仅超级管理员可以修改其他用户的密码');
+    }
     await this.commandBus.execute(
       new UserUpdateCommand(
         dto.id,
@@ -114,6 +119,7 @@ export class UserController {
         req.user.uid,
         dto.status,
         dto.roleIds,
+        dto.password,
       ),
     );
     return ApiRes.ok();

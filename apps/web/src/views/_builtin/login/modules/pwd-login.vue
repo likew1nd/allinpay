@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useStorage } from '@vueuse/core';
 import { useAuthStore } from '@/store/modules/auth';
 import { useForm, useFormRules } from '@/hooks/common/form';
@@ -11,19 +11,27 @@ const authStore = useAuthStore();
 const { formRef, validate } = useForm();
 const rememberedAccount = useStorage('senlin-remembered-account', '');
 const rememberAccount = ref(Boolean(rememberedAccount.value));
-const model = ref({ userName: rememberedAccount.value, password: '' });
+const model = ref({ userName: rememberedAccount.value, password: '', mfaCode: '' });
+const mfaRequired = ref(false);
+const mfaInput = ref<{ focus: () => void }>();
 
 const rules = computed(() => {
   const { createRequiredRule } = useFormRules();
   // 登录凭据由后端校验，保留安装向导设置的账号和密码格式。
   return {
     userName: [createRequiredRule($t('form.userName.required'))],
-    password: [createRequiredRule($t('form.pwd.required'))]
+    password: [createRequiredRule($t('form.pwd.required'))],
+    mfaCode: [{ required: true, pattern: /^\d{6}$/, message: $t('page.login.common.mfaCodePlaceholder'), trigger: 'blur' }]
   };
 });
 
 watch(rememberAccount, remember => {
   if (!remember) rememberedAccount.value = '';
+});
+
+watch(() => [model.value.userName, model.value.password], () => {
+  mfaRequired.value = false;
+  model.value.mfaCode = '';
 });
 
 async function handleSubmit() {
@@ -35,7 +43,16 @@ async function handleSubmit() {
   }
   // 只保存账号，密码始终交给浏览器的密码管理器处理。
   rememberedAccount.value = rememberAccount.value ? model.value.userName : '';
-  await authStore.login(model.value.userName, model.value.password);
+  const result = await authStore.login(
+    model.value.userName,
+    model.value.password,
+    mfaRequired.value ? model.value.mfaCode : undefined
+  );
+  if (result?.mfaRequired) {
+    mfaRequired.value = true;
+    await nextTick();
+    mfaInput.value?.focus();
+  }
 }
 </script>
 
@@ -44,6 +61,7 @@ async function handleSubmit() {
     ref="formRef"
     :model="model"
     :rules="rules"
+    :disabled="authStore.loginLoading"
     size="large"
     label-position="top"
     :hide-required-asterisk="true"
@@ -67,6 +85,16 @@ async function handleSubmit() {
         show-password
         autocomplete="current-password"
         :placeholder="$t('page.login.common.passwordPlaceholder')"
+      />
+    </ElFormItem>
+    <ElFormItem v-if="mfaRequired" prop="mfaCode" :label="$t('page.login.common.mfaCodeLabel')">
+      <ElInput
+        ref="mfaInput"
+        v-model="model.mfaCode"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength="6"
+        :placeholder="$t('page.login.common.mfaCodePlaceholder')"
       />
     </ElFormItem>
     <div class="senlin-login-options">

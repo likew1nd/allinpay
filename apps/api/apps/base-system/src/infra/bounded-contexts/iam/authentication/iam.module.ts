@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 
+import { SystemSettingModule } from '@app/base-system/api/system-setting/system-setting.module';
 import { AuthenticationModule } from '@app/base-system/lib/bounded-contexts/iam/authentication/authentication.module';
 import {
   UserReadRepoPortToken,
@@ -23,6 +24,7 @@ const providers = [
     AuthenticationModule.register({
       inject: [...providers],
       imports: [
+        SystemSettingModule,
         JwtModule.registerAsync({
           imports: [ConfigModule],
           useFactory: (configService: ConfigService<ConfigKeyPaths>) => {

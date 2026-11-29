@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MinLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
 
 export class PasswordLoginDto {
   @ApiProperty({ description: '账户/邮箱/手机号' })
@@ -12,4 +12,8 @@ export class PasswordLoginDto {
   @IsNotEmpty()
   @MinLength(6)
   readonly password: string;
+
+  @IsOptional()
+  @Matches(/^\d{6}$/, { message: '请输入 6 位验证码' })
+  readonly mfaCode?: string;
 }

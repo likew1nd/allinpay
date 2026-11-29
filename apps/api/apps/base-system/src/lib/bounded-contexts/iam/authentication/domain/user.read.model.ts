@@ -29,6 +29,7 @@ export type UserProperties = UserEssentialProperties &
 export type UserCreateProperties = UserProperties & CreationAuditInfoProperties;
 
 export type UserUpdateProperties = Omit<UserProperties, 'password' | 'domain'> &
+  Pick<UserOptionalProperties, 'password'> &
   CreationAuditInfoProperties;
 
 export class UserReadModel extends UpdateAuditInfo {

@@ -206,6 +206,7 @@ const routeMap: RouteMap = {
   "strategy-center_adjustments": "/strategy-center/adjustments",
   "strategy-center_groups": "/strategy-center/groups",
   "system-settings": "/system-settings",
+  "system-settings_account-profile": "/system-settings/account-profile",
   "system-settings_mfa": "/system-settings/mfa",
   "system-settings_telegram": "/system-settings/telegram"
 };

@@ -3,8 +3,11 @@ import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
 } from '@nestjs/common';
+import { InjectThrottlerStorage, ThrottlerStorage } from '@nestjs/throttler';
 import { ulid } from 'ulid';
 
 import { PrismaService } from '@lib/shared/prisma/prisma.service';
@@ -28,13 +31,14 @@ type TotpRow = {
 };
 
 // MFA：总开关在系统设置里，默认关闭。
-// 开启后，确认转账、开启自动转账均需验证码。
+// 开启后，已绑定验证器的账号登录时需要验证码。
 // 开启和关闭总开关本身都要验证码，开启前必须已绑定验证器。
 @Injectable()
 export class MfaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SystemSettingService,
+    @InjectThrottlerStorage() private readonly loginAttempts: ThrottlerStorage,
   ) {}
 
   async status(userId: string) {
@@ -47,22 +51,20 @@ export class MfaService {
 
   // 明文密钥仅在本次生成时返回，已绑定的验证器不能直接覆盖。
   async beginBinding(userId: string, label: string) {
-    const existing = await this.prisma.userTotp.findUnique({
-      where: { userId },
-    });
-    if (existing?.verified) throw new ConflictException('已绑定验证器，不能重复绑定');
     const secret = base32Encode(randomBytes(20));
     const secretEncrypted = encryptSiteSecret(userId, 'totp-secret', secret);
-    await this.prisma.userTotp.upsert({
+    const row = await this.prisma.userTotp.upsert({
       where: { userId },
       create: { id: `totp-${ulid().toLowerCase()}`, userId, secretEncrypted },
-      update: {
-        secretEncrypted,
-        verified: false,
-        lastUsedStep: null,
-        verifiedAt: null,
-      },
+      update: {},
     });
+    if (row.secretEncrypted !== secretEncrypted) {
+      const result = await this.prisma.userTotp.updateMany({
+        where: { userId, verified: false },
+        data: { secretEncrypted, lastUsedStep: null },
+      });
+      if (!result.count) throw new ConflictException('已绑定验证器，不能重复绑定');
+    }
     return { secret, otpauthUri: otpauthUri(secret, label, ISSUER) };
   }
 
@@ -80,10 +82,19 @@ export class MfaService {
     await this.consume(row, code, false);
   }
 
-  // 业务动作统一检查总开关，启用 MFA 后验证当前用户的验证码。
-  async requireIfEnabled(userId: string, code: string | undefined) {
-    if (!(await this.settings.getBoolean(MFA_ENABLED_KEY))) return;
-    await this.verifyCode(userId, code);
+  async verifyLogin(userId: string, code?: string): Promise<boolean> {
+    if (!(await this.settings.getBoolean(MFA_ENABLED_KEY))) return true;
+    const row = await this.prisma.userTotp.findUnique({ where: { userId } });
+    if (!row?.verified) return true;
+    if (!code) return false;
+    const { isBlocked } = await this.loginAttempts.increment(
+      `mfa:login:${userId}`, 60_000, 5, 60_000, 'mfa-login',
+    );
+    if (isBlocked) {
+      throw new HttpException('验证码尝试过多，请稍后重试', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    await this.consume(row, code, false);
+    return true;
   }
 
   async setEnabled(userId: string, enabled: boolean, code: string | undefined) {
@@ -112,6 +123,7 @@ export class MfaService {
     const result = await this.prisma.userTotp.updateMany({
       where: {
         userId: row.userId,
+        secretEncrypted: row.secretEncrypted,
         verified: !confirming,
         OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: step } }],
       },
